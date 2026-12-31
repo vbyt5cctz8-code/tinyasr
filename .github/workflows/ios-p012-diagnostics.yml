@@ -1,0 +1,67 @@
+name: P01.2 signing diagnostics
+on:
+  push:
+    branches: [ios-capture-p01]
+    paths: ['.github/workflows/ios-p012-diagnostics.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - name: Build A B C
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p diagnostics
+          for variant in A B C; do
+            cp -R ios-p01 "work-$variant"
+            cd "work-$variant"
+            export variant
+            python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p=Path("project.yml")
+          s=p.read_text().replace('0.1.1','0.1.2').replace('CURRENT_PROJECT_VERSION: "2"','CURRENT_PROJECT_VERSION: "3"').replace('CFBundleVersion: "2"','CFBundleVersion: "3"')
+          v=os.environ["variant"]
+          if v=="A":
+              s=s.split("    dependencies:")[0]
+          if v!="C":
+              s=s.replace("        CODE_SIGN_ENTITLEMENTS: App.entitlements\n","")
+          p.write_text(s)
+          PY
+            xcodegen generate
+            xcodebuild -project TinyCapture.xcodeproj -scheme TinyCapture -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO ARCHS=arm64 build
+            mkdir -p Payload
+            cp -R build/Build/Products/Release-iphoneos/TinyCapture.app Payload/
+            app=Payload/TinyCapture.app
+            if [ "$variant" = A ]; then
+              test ! -d "$app/PlugIns/Broadcast.appex"
+            else
+              test -d "$app/PlugIns/Broadcast.appex"
+            fi
+            # Preserve requested entitlements in ad-hoc signatures for inspection by re-signing tools.
+            if [ "$variant" = C ]; then
+              codesign --force --sign - --entitlements App.entitlements "$app/PlugIns/Broadcast.appex"
+              codesign --force --sign - --entitlements App.entitlements "$app"
+              codesign -d --entitlements :- "$app"
+              codesign -d --entitlements :- "$app/PlugIns/Broadcast.appex"
+            else
+              if [ "$variant" = B ]; then codesign --force --sign - "$app/PlugIns/Broadcast.appex"; fi
+              codesign --force --sign - "$app"
+            fi
+            /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist"
+            /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist"
+            lipo -archs "$app/TinyCapture"
+            zip -qr "../diagnostics/TinyCapture-P012-$variant.ipa" Payload
+            cd ..
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TinyCapture-P012-ABC
+          path: diagnostics/*.ipa
+          if-no-files-found: error
