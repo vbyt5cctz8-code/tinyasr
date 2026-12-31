@@ -41,7 +41,7 @@ progress { width: 160px; height: 8px; vertical-align: middle; }
 </head>
 <body>
 <main>
-  <h1>TinyASR · V0.4.2</h1>
+  <h1>TinyASR · V0.5</h1>
   <div class="sub">Speech recognition running in this page (WebAssembly): no audio leaves the device.
     <a href="https://github.com/dkaraush/tinyasr">tinyasr</a></div>
   <div class="bar">
@@ -124,7 +124,7 @@ async function instantiate(m, name) {
 let x = null;
 const models = {};  // file -> tinyasr_models pointer
 const BEAM = 1;  // beam width of the full-context pass (0: the library's default, 4; 1: greedy): greedy, beam 4 is ~20% slower in wasm
-let S = 0, M = 0;
+let S = 0, M = 0, streamFile = 0;
 function put(b) { const p = x.tinyasr_alloc(b.length); mem().set(b, p); return [p, b.length]; }
 function cstr(s) { return put(new TextEncoder().encode(s + "\0")); }
 function free([p, n]) { x.tinyasr_dealloc(p, n); }
@@ -196,6 +196,24 @@ onmessage = async ev => {
       if (S) postMessage({ type: "events", ev: JSON.parse(str(withPcm(m.x, p => x.tinyasr_session_push(S, p, m.x.length)))) });
     } else if (m.type === "stop") {
       stop(); postMessage({ type: "stopped" });
+    } else if (m.type === "streamStart") {
+      stop();
+      streamFile = create((l, err, n) => x.tinyasr_file_new(models[m.file], l, BEAM, err, n), m.lang);
+      postMessage({type:"streamAck"});
+    } else if (m.type === "streamChunk" || m.type === "streamEnd") {
+      if (!streamFile) throw Error("No stream");
+      if (m.type === "streamChunk") {
+        for(let off=0;off<m.x.length;off+=80000){
+          const ch=m.x.subarray(off,off+80000);
+          withPcm(ch,p=>x.tinyasr_file_push(streamFile,p,ch.length));
+          for(let r;(r=x.tinyasr_file_next(streamFile));) postMessage({type:"events",ev:[{type:"commit",words:JSON.parse(str(r))}]});
+        }
+      } else {
+        x.tinyasr_file_finish(streamFile);
+        for(let r;(r=x.tinyasr_file_next(streamFile));) postMessage({type:"events",ev:[{type:"commit",words:JSON.parse(str(r))}]});
+        x.tinyasr_file_free(streamFile);streamFile=0;
+      }
+      postMessage({type:"streamAck"});
     } else if (m.type === "file") {
       stop();
       const t = performance.now();
@@ -520,7 +538,7 @@ function getModel(i) {
   const M = MODELS[i];
   if (loaded[M.file]) return Promise.resolve();
   if (loading[M.file]) return loading[M.file].p;
-  let done, fail; const p = new Promise((r,j) => { done = r; fail = j; }); loading[M.file] = { p, done };
+  let done, fail; const p = new Promise((r,j) => { done = r; fail = j; }); loading[M.file] = { p, done, fail };
   (async () => {
     const dl = $("dl"); dl.hidden = false;
     const show = (a, b) => dl.innerHTML = `Downloading the ${esc(M.name)} model… <progress value="${a}" max="${b || 1}"></progress> ${(a / 1e6).toFixed(1)} / ${(b / 1e6).toFixed(1)} MB`;
@@ -575,7 +593,7 @@ function clearText() {
 }
 
 let rtfHint = "";
-let audit = null, lastSave = 0;
+let audit = null, lastSave = 0, streamWait = null;
 const fmtSec = n => Number.isFinite(n) ? new Date(Math.max(0,n)*1000).toISOString().slice(11,19) : "未知";
 function updateAudit(force=false) {
   const out = $("out"), txt = out.querySelector(".empty") ? "" : out.textContent.trim();
@@ -587,13 +605,16 @@ $("exporttxt").onclick = () => { const url=URL.createObjectURL(new Blob([$("out"
 $("restoretxt").onclick = () => { try { const t=localStorage.getItem("tinyasr.lastTranscript"); if(t){const url=URL.createObjectURL(new Blob([t],{type:"text/plain;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="tinyasr-recovered.txt";a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);} else alert("没有已保存文稿"); } catch { alert("无法读取本地文稿"); } };
 function onWorker(ev) {
   const m = ev.data;
+  if(m.type==="streamAck"){streamWait?.resolve();return;}
+  if(m.type==="error" && streamWait){streamWait.reject(new Error(m.text));return;}
   if (m.type === "ready") {
     ready = true; ["mic", "model", "lang", "clear", "file"].forEach(id => $(id).disabled = false);
     status(`Ready${m.threads > 1 ? ` (${m.threads} threads)` : ""}. The speech model downloads when you first use it (about 31 MB).`);
   } else if (m.type === "loaded") {
     loaded[m.file] = true; $("dl").hidden = true; loading[m.file].done();
   } else if (m.type === "error") {
-    status("Error: " + esc(m.text));
+    for(const k of Object.keys(loading)){if(!loaded[k]){loading[k].fail?.(new Error(m.text));delete loading[k];}}
+    busy(false); status("Error: " + esc(m.text));
   } else if (m.type === "events") {
     if (m.reset) { paras[paras.length - 1].length = 0; openW = []; tail = []; renderFrozen(); }  // in place: rec.para stays this array
     for (const e of m.ev) {
@@ -610,7 +631,7 @@ function onWorker(ev) {
     if(audit){audit.fed=m.seconds;updateAudit();}
   } else if (m.type === "filedone") {
     if(audit){audit.fed=m.totalSec; audit.note=Number.isFinite(audit.original)&&Math.abs(audit.original-audit.decoded)>2?"警告：解码时长与原始时长不一致":"识别输入已处理完毕，不代表每句话均被识别";updateAudit(true);}
-    status(`Done (${esc(langName(m.lang))}): ${(1 / m.rtf).toFixed(1)}× faster than real time on this device. Click a word to play from it.`);
+    status(`${audit && (!Number.isFinite(audit.original)||Math.abs(audit.original-audit.decoded)>2)?"未完整验证":"Done"} (${esc(langName(m.lang))}): ${(1 / m.rtf).toFixed(1)}× faster than real time on this device. Click a word to play from it.`);
     busy(false);
   }
 }
@@ -845,6 +866,77 @@ $("save").onclick = () => {
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
 
+async function streamCommand(m, transfer=[]){
+  if(streamWait) throw Error("识别任务仍在运行");
+  let timer;
+  try {await new Promise((resolve,reject)=>{
+    streamWait={resolve,reject};timer=setTimeout(()=>reject(Error("识别引擎响应超时")),180000);
+    worker.postMessage(m,transfer);
+  });} finally {clearTimeout(timer);streamWait=null;}
+}
+async function streamM4a(f,mi){
+  if(!globalThis.AudioDecoder || !globalThis.EncodedAudioChunk) throw Error("当前浏览器不支持 WebCodecs 音频解码");
+  if(!globalThis.MP4Box) await new Promise((resolve,reject)=>{
+    const script=document.createElement("script");script.src="https://cdn.jsdelivr.net/npm/mp4box@0.5.4/dist/mp4box.all.min.js";
+    const timer=setTimeout(()=>reject(Error("音频解析模块加载超时")),30000);
+    script.onload=()=>{clearTimeout(timer);resolve();};script.onerror=()=>{clearTimeout(timer);reject(Error("音频解析模块加载失败"));};document.head.append(script);
+  });
+  const mp=MP4Box.createFile();let track, failure, pending=[], decoder, pcm=[], frames=0, fed=0, count=0, rate=0, expected=0;
+  mp.onError=e=>{failure=Error(String(e));};
+  mp.onReady=info=>{track=info.audioTracks[0];if(!track){failure=Error("没有音轨");return;}mp.setExtractionOptions(track.id,null,{nbSamples:256});mp.start();};
+  mp.onSamples=(id,user,samples)=>{pending.push(...samples);};
+  const started=performance.now();
+  async function send(){
+    if(!frames)return;
+    const off=new OfflineAudioContext(1,Math.round(frames*16000/rate),16000);
+    const b=off.createBuffer(1,frames,rate);let pos=0;
+    for(const p of pcm){b.copyToChannel(p,0,pos);pos+=p.length;}
+    pcm=[];frames=0;
+    const src=off.createBufferSource();src.buffer=b;src.connect(off.destination);src.start();
+    const out=(await off.startRendering()).getChannelData(0);
+    const n=out.length;
+    audit.decoded=(fed+n)/16000;updateAudit();
+    await streamCommand({type:"streamChunk",x:out},[out.buffer]);fed+=n;
+    audit.fed=fed/16000;updateAudit(true);
+    status("正在转写 "+fmtSec(audit.fed)+" / "+fmtSec(audit.original));
+  }
+  try{
+    await streamCommand({type:"streamStart",file:MODELS[mi].file,lang:code(MODELS[mi].file,theLang())});
+    async function consume(){
+      if(failure)throw failure;
+      if(track&&!decoder){
+        if(track.codec!=="mp4a.40.2")throw Error("当前流式模式仅支持 AAC-LC M4A: "+track.codec);
+        const rates=[96000,88200,64000,48000,44100,32000,24000,22050,16000,12000,11025,8000,7350];
+        const sr=track.audio.sample_rate,ch=track.audio.channel_count,idx=rates.indexOf(sr);
+        if(idx<0||ch<1||ch>2)throw Error("不支持此 AAC 音轨配置");
+        const config={codec:track.codec,sampleRate:sr,numberOfChannels:ch,description:new Uint8Array([(2<<3)|(idx>>1),((idx&1)<<7)|(ch<<3)])};
+        if(!(await AudioDecoder.isConfigSupported(config)).supported)throw Error("设备不支持 AAC 解码");
+        decoder=new AudioDecoder({error:e=>{failure=e;},output:a=>{
+          try{if(rate&&rate!==a.sampleRate)throw Error("采样率变化");rate=a.sampleRate;
+          const p=new Float32Array(a.numberOfFrames);
+          for(let c=0;c<a.numberOfChannels;c++){const tmp=new Float32Array(a.numberOfFrames);a.copyTo(tmp,{planeIndex:c,format:"f32-planar"});for(let i=0;i<p.length;i++)p[i]+=tmp[i]/a.numberOfChannels;}
+          pcm.push(p);frames+=p.length;}catch(e){failure=e;}finally{a.close();}
+        }});decoder.configure(config);
+      }
+      while(pending.length){
+        const batch=pending.splice(0,256);
+        for(const a of batch){decoder.decode(new EncodedAudioChunk({type:"key",timestamp:Math.round(a.cts*1e6/a.timescale),duration:Math.round(a.duration*1e6/a.timescale),data:a.data}));count++;expected+=a.duration/a.timescale;}
+        await decoder.flush();if(failure)throw failure;
+        mp.releaseUsedSamples(track.id,batch[batch.length-1].number+1);
+        if(frames>=rate*20)await send();
+      }
+    }
+    for(let offset=0;offset<f.size;){
+      const b=await f.slice(offset,offset+1024*1024).arrayBuffer();b.fileStart=offset;offset+=b.byteLength;mp.appendBuffer(b);await consume();
+    }
+    mp.flush();await consume();if(!decoder||!count)throw Error("没有解码到音频样本");
+    await send();await streamCommand({type:"streamEnd"});
+    const actual=fed/16000;
+    const ok=Number.isFinite(audit.original)&&Math.abs(actual-audit.original)<=2&&Math.abs(actual-expected)<=2&&count===track.nb_samples;
+    audit.note=ok?"音频输入时长核对通过；不代表每句话均识别":"警告：音频覆盖未通过核对，结果可能不完整";
+    updateAudit(true);status((ok?"完成":"未完整验证")+" · "+fmtSec(actual)+" · "+(actual/((performance.now()-started)/1000)).toFixed(1)+"×");
+  }finally{if(decoder&&decoder.state!=="closed")decoder.close();}
+}
 async function transcribeFile(f) {
   if (!ready) return;
   if (recording) stopMic();
@@ -866,6 +958,7 @@ async function transcribeFile(f) {
       })]); } finally { clearTimeout(timer); }
     };
     if (!auto()) { status("Loading model before audio decoding…"); await getModel(mi); }
+    if (/\.m4a$/i.test(f.name) && !auto()) { await streamM4a(f,mi); busy(false); return; }
     status("Reading file: " + esc(f.name));
     const bytes = await timed(f.arrayBuffer(), "File reading");
     status("Decoding audio at 16 kHz…");
