@@ -41,7 +41,7 @@ progress { width: 160px; height: 8px; vertical-align: middle; }
 </head>
 <body>
 <main>
-  <h1>TinyASR · V0.4.1</h1>
+  <h1>TinyASR · V0.4.2</h1>
   <div class="sub">Speech recognition running in this page (WebAssembly): no audio leaves the device.
     <a href="https://github.com/dkaraush/tinyasr">tinyasr</a></div>
   <div class="bar">
@@ -367,7 +367,7 @@ async function fetchModelFile(name) {
     const timer=setTimeout(()=>controller.abort(),90000);
     let r; try { r=await fetch(url,{signal:controller.signal}); } finally {clearTimeout(timer);}
     if(!r.ok) continue;
-    if(cache) { try { cache.put(url,r.clone()).catch(()=>{}); } catch {} }
+    // Avoid duplicating model response while loading WASM.
     return r;
   }
   throw new Error("Model unavailable: "+name);
@@ -865,6 +865,7 @@ async function transcribeFile(f) {
         timer = setTimeout(() => reject(new Error(label + " timed out")), ms);
       })]); } finally { clearTimeout(timer); }
     };
+    if (!auto()) { status("Loading model before audio decoding…"); await getModel(mi); }
     status("Reading file: " + esc(f.name));
     const bytes = await timed(f.arrayBuffer(), "File reading");
     status("Decoding audio at 16 kHz…");
@@ -909,10 +910,10 @@ async function transcribeFile(f) {
       }
       file = MODELS[mi2].file;
       await getModel(mi2);
-    } else await getModel(mi);
+    }
     status("Transcribing…");
     worker.postMessage({ type: "file", file, x, lang: code(file, L) }, [x.buffer]);
-  } catch (err) { busy(false); status("Could not decode the file: " + esc(err.message)); }
+  } catch (err) { busy(false); status("处理失败: " + esc(err.message)); }
 }
 $("file").onchange = () => $("file").files[0] && transcribeFile($("file").files[0]);
 document.addEventListener("dragover", ev => ev.preventDefault());
