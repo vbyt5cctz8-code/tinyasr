@@ -1,0 +1,19 @@
+name: iOS runner probe
+on:
+  push:
+    branches: [ios-capture-p01]
+    paths: ['.github/workflows/ios-runner-probe.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: macos-14
+    timeout-minutes: 5
+    steps:
+      - name: Check macOS and Xcode
+        run: |
+          sw_vers
+          uname -m
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
