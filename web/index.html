@@ -34,14 +34,14 @@ label.file input { display: none; }
        max-height: 60vh; overflow-y: auto; font-size: 17px; line-height: 1.6; white-space: pre-wrap; }
 .tail { color: var(--muted); }
 .w.click { cursor: pointer; border-radius: 3px; }
-.w.now { background: var(--hl); }
+.w.now { background: transparent; }
 .empty { color: var(--faint); font-size: 15px; }
 progress { width: 160px; height: 8px; vertical-align: middle; }
 </style>
 </head>
 <body>
 <main>
-  <h1>tinyasr on device</h1>
+  <h1>TinyASR · V0.3</h1>
   <div class="sub">Speech recognition running in this page (WebAssembly): no audio leaves the device.
     <a href="https://github.com/dkaraush/tinyasr">tinyasr</a></div>
   <div class="bar">
@@ -56,6 +56,7 @@ progress { width: 160px; height: 8px; vertical-align: middle; }
   <div id="status">Loading…</div>
   <div id="lid" hidden></div>
   <video id="player" controls></video>
+  <button id="copytext" disabled style="margin:8px 0">复制全文</button>
   <div id="out"><span class="empty">Transcript appears here. Record, or drop an audio or video file on the page.</span></div>
 </main>
 
@@ -538,6 +539,7 @@ const frozenEl = document.createElement("span"), openEl = document.createElement
 tailEl.className = "tail";
 function show() {
   const out = $("out");
+  $("copytext").disabled = !(frozen.length || openW.length || tail.length);
   if (!frozen.length && !openW.length && !tail.length) { out.innerHTML = '<span class="empty">Transcript appears here. Record, or drop an audio or video file on the page.</span>'; return; }
   if (!out.contains(frozenEl)) { out.innerHTML = ""; out.append(frozenEl, openEl, tailEl); }
   openEl.innerHTML = (frozen.length && openW.length && !openW[0].join ? " " : "") + spans(openW);
@@ -883,6 +885,24 @@ $("file").onchange = () => $("file").files[0] && transcribeFile($("file").files[
 document.addEventListener("dragover", ev => ev.preventDefault());
 document.addEventListener("drop", ev => { ev.preventDefault(); ev.dataTransfer.files[0] && transcribeFile(ev.dataTransfer.files[0]); });
 $("clear").onclick = clearText;
+$("copytext").onclick = async () => {
+  const button = $("copytext");
+  if ($("out").querySelector(".empty")) return;
+  const text = $("out").textContent.trim();
+  if (!text) return;
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
+    await navigator.clipboard.writeText(text);
+    button.textContent = "已复制全文";
+  } catch (err) {
+    const field = document.createElement("textarea");
+    field.value = text; field.style.cssText = "position:fixed;top:0;left:0;opacity:0;font-size:16px";
+    document.body.append(field); field.focus(); field.select(); field.setSelectionRange(0, text.length);
+    let ok = false; try { ok = document.execCommand("copy"); } catch {} finally { field.remove(); }
+    button.textContent = ok ? "已复制全文" : "复制失败，请手动选择文字";
+  }
+  setTimeout(() => { button.textContent = "复制全文"; }, 2500);
+};
 $("out").addEventListener("click", ev => {
   const w = ev.target.closest(".w.click"); if (!w) return;
   const pl = $("player"), t = +w.dataset.t;
@@ -891,11 +911,7 @@ $("out").addEventListener("click", ev => {
     pl.addEventListener("loadedmetadata", () => { pl.currentTime = t; pl.play(); }, { once: true });
   } else { pl.currentTime = t; pl.play(); }
 });
-$("player").addEventListener("timeupdate", () => {
-  const pl = $("player"), t = pl.currentTime; let cur = null;
-  document.querySelectorAll(".w.click").forEach(w => { w.classList.remove("now"); if (w.dataset.p === pl.dataset.p && +w.dataset.t <= t) cur = w; });
-  if (cur) cur.classList.add("now");
-});
+
 
 // threads need the page cross-origin isolated (COOP / COEP headers), which a static host (GitHub Pages) can't send:
 // sw.js adds them to every response; the first visit reloads once it controls the page (once: if isolation still
