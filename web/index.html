@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>tinyasr on device</title>
+<title>tinyasr on device · V0.2</title>
 <style>
 :root {
   --bg: #f6f6f4; --surface: #ffffff; --text: #1c1c1a; --muted: #6b6b66; --faint: #a3a39d; --line: #e4e3df;
@@ -825,11 +825,32 @@ async function transcribeFile(f) {
   busy(true);
   try {
     const mi = +$("model").value;
-    status(`Decoding ${esc(f.name)}…`);
-    const tmp = new AudioContext(), dec = await tmp.decodeAudioData(await f.arrayBuffer()); tmp.close();
-    const off = new OfflineAudioContext(1, Math.ceil(dec.duration * 16000), 16000);
-    const s = off.createBufferSource(); s.buffer = dec; s.connect(off.destination); s.start();
-    const x = (await off.startRendering()).getChannelData(0).slice();
+    const timed = async (promise, label, ms = 90000) => {
+      let timer;
+      try { return await Promise.race([promise, new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(label + " timed out")), ms);
+      })]); } finally { clearTimeout(timer); }
+    };
+    status("Reading file: " + esc(f.name));
+    const bytes = await timed(f.arrayBuffer(), "File reading");
+    status("Decoding audio at 16 kHz…");
+    const decoder = new OfflineAudioContext(1, 1, 16000);
+    const dec = await timed(decoder.decodeAudioData(bytes), "Audio decoding");
+    status("Preparing mono audio…");
+    let x;
+    if (dec.sampleRate === 16000) {
+      x = dec.getChannelData(0).slice();
+      for (let c = 1; c < dec.numberOfChannels; c++) {
+        const channel = dec.getChannelData(c);
+        for (let i = 0; i < x.length; i++) x[i] += channel[i];
+      }
+      if (dec.numberOfChannels > 1) for (let i = 0; i < x.length; i++) x[i] /= dec.numberOfChannels;
+    } else {
+      const off = new OfflineAudioContext(1, Math.ceil(dec.duration * 16000), 16000);
+      const s = off.createBufferSource(); s.buffer = dec; s.connect(off.destination); s.start();
+      x = (await timed(off.startRendering(), "Resampling")).getChannelData(0).slice();
+    }
+    status("Preparing language model…");
     let L = auto() ? null : theLang(), file = MODELS[mi]?.file;
     if (auto()) {
       // all the speech tinylid can take (<= 30 s; the more it hears, the surer it is), else the shorter windows; else the
