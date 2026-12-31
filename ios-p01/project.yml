@@ -5,6 +5,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.1"
+    CURRENT_PROJECT_VERSION: "2"
     CODE_SIGNING_ALLOWED: NO
 targets:
   TinyCapture:
@@ -27,6 +29,8 @@ targets:
     info:
       path: Broadcast.plist
       properties:
+        CFBundleShortVersionString: "0.1.1"
+        CFBundleVersion: "2"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.broadcast-services-upload
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SampleHandler
