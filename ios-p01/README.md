@@ -1,0 +1,2 @@
+# P01
+Unsigned ReplayKit prototype. Sign host and embedded extension with matching application identifiers and an authorized shared App Group. If identifiers change, update entitlements, Swift group strings and extension identifier together. No network, ASR, microphone or video storage. Only completed M4A files appear in the share list. Test with permitted audio, headphones, PiP and app switching. No device validation yet.
