@@ -1,0 +1,26 @@
+name: iOS P01 unsigned IPA
+on:
+  push:
+    branches: [ios-capture-p01]
+    paths: ['ios-p01/**', '.github/workflows/ios-p01.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: |
+          cd ios-p01
+          xcodegen generate
+          xcodebuild -project TinyCapture.xcodeproj -scheme TinyCapture -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/TinyCapture.app Payload/
+          test -d Payload/TinyCapture.app/PlugIns/Broadcast.appex
+          zip -qr TinyCapture-P01-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TinyCapture-P01-unsigned
+          path: ios-p01/TinyCapture-P01-unsigned.ipa
