@@ -41,7 +41,7 @@ progress { width: 160px; height: 8px; vertical-align: middle; }
 </head>
 <body>
 <main>
-  <h1>TinyASR · V0.4</h1>
+  <h1>TinyASR · V0.4.1</h1>
   <div class="sub">Speech recognition running in this page (WebAssembly): no audio leaves the device.
     <a href="https://github.com/dkaraush/tinyasr">tinyasr</a></div>
   <div class="bar">
@@ -355,16 +355,22 @@ const MODELS = [
 ];
 // fetches name.gz, or name itself when there's no .gz
 async function fetchModelFile(name) {
-  let cache; try { cache = await caches.open("tinyasr-models-v1"); } catch {}
-  for (const url of [name + ".gz", name]) {
-    let hit; try { hit = await cache?.match(url); } catch {}
-    if (hit) return hit;
-    const r = await fetch(url);
-    if (!r.ok) continue;
-    if (cache) { try { await cache.put(url, r.clone()); } catch {} }
+  const timeout = (p, ms) => new Promise((resolve,reject)=>{
+    const t=setTimeout(()=>reject(new Error("timeout")),ms);
+    Promise.resolve(p).then(v=>{clearTimeout(t);resolve(v);},e=>{clearTimeout(t);reject(e);});
+  });
+  let cache; try { cache=await timeout(caches.open("tinyasr-models-v1"),1500); } catch {}
+  for(const url of [name+".gz",name]){
+    let hit; try { if(cache) hit=await timeout(cache.match(url),1500); } catch {}
+    if(hit) return hit;
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),90000);
+    let r; try { r=await fetch(url,{signal:controller.signal}); } finally {clearTimeout(timer);}
+    if(!r.ok) continue;
+    if(cache) { try { cache.put(url,r.clone()).catch(()=>{}); } catch {} }
     return r;
   }
-  throw new Error("Model unavailable: " + name);
+  throw new Error("Model unavailable: "+name);
 }
 // gzip data unpacked; anything else as it is (a plain file, or one the server already unpacked: Content-Encoding)
 async function gunzip(buf) {
@@ -519,6 +525,7 @@ function getModel(i) {
     const dl = $("dl"); dl.hidden = false;
     const show = (a, b) => dl.innerHTML = `Downloading the ${esc(M.name)} model… <progress value="${a}" max="${b || 1}"></progress> ${(a / 1e6).toFixed(1)} / ${(b / 1e6).toFixed(1)} MB`;
     try {
+      dl.textContent = "正在查找本地模型或连接下载服务器…";
       const r = await fetchModelFile(BASE + M.file);
       const total = +r.headers.get("content-length") || M.mb * 1e6, rd = r.body.getReader(), parts = [];
       let got = 0; show(0, total);
