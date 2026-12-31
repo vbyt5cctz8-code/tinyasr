@@ -1,65 +1,72 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>tinyasr on device · V0.2</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>TinyASR · V0.6</title>
 <style>
-:root {
-  --bg: #f6f6f4; --surface: #ffffff; --text: #1c1c1a; --muted: #6b6b66; --faint: #a3a39d; --line: #e4e3df;
-  --accent: #2f6fde; --live: #c23b2b; --hl: #fff1b8;
-}
-@media (prefers-color-scheme: dark) {
-  :root { --bg: #151514; --surface: #1e1e1c; --text: #ececea; --muted: #a3a39d; --faint: #6b6b66; --line: #2e2e2b;
-          --accent: #6b9cf0; --live: #e06a5b; --hl: #4a4220; }
-}
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
-main { max-width: 860px; margin: 0 auto; padding: 24px 16px 64px; }
-h1 { font-size: 20px; font-weight: 600; margin: 0 0 2px; }
-a { color: var(--accent); }
-.sub { color: var(--muted); font-size: 13px; }
-.bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 18px 0 12px; }
-button, select, label.file { max-width: 100%; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px; }
-button, label.file { cursor: pointer; }
-button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-button.on { background: var(--live); border-color: var(--live); color: #fff; }
-button:disabled, select:disabled { opacity: .5; cursor: default; }
-label.file input { display: none; }
-#status { color: var(--muted); font-size: 13px; min-height: 20px; margin: 8px 0; }
-#lid { color: var(--muted); font-size: 12px; margin: -4px 0 8px; font-variant-numeric: tabular-nums; }
-#player { width: 100%; margin: 8px 0; display: none; max-height: 360px; border-radius: 8px; }
-#dl { position: sticky; top: 0; z-index: 5; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 8px 0; font-size: 14px; }
-#out { unicode-bidi: plaintext; text-align: start; /* Persian lines right-to-left, each line by its own text */ background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-height: 200px;
-       max-height: 60vh; overflow-y: auto; font-size: 17px; line-height: 1.6; white-space: pre-wrap; }
-.tail { color: var(--muted); }
-.w.click { cursor: pointer; border-radius: 3px; }
-.w.now { background: transparent; }
-.empty { color: var(--faint); font-size: 15px; }
-progress { width: 160px; height: 8px; vertical-align: middle; }
+:root{color-scheme:light dark;--bg:#f2f2f7;--surface:#fff;--text:#1c1c1e;--muted:#636366;--faint:#737378;--line:#dedee3;--accent:#0066cc;--live:#c92828;--hl:transparent;--tint:#e8f1ff}
+@media(prefers-color-scheme:dark){:root{--bg:#000;--surface:#1c1c1e;--text:#f5f5f7;--muted:#aeaeb2;--faint:#98989d;--line:#38383a;--accent:#70b5ff;--live:#ff453a;--tint:#142b45}}
+*{box-sizing:border-box} [hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font:17px/1.5 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;-webkit-text-size-adjust:100%}
+main{max-width:920px;margin:auto;padding:calc(24px + env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px}
+h1{font-size:34px;letter-spacing:-1px;line-height:1.15;margin:0;font-weight:700} h2{font-size:20px;margin:0;font-weight:650}
+.sub,.eyebrow{font-size:13px;color:var(--muted)} .eyebrow{font-weight:600;letter-spacing:.04em}
+.version{font-size:12px;color:var(--muted);white-space:nowrap} a{color:var(--accent)}
+.panel{background:var(--surface);border-radius:20px;padding:16px;min-width:0}
+.workspace{display:grid;gap:20px;align-items:start}
+.bar{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0}
+button,select,label.file{font:inherit;min-height:44px;max-width:100%;color:var(--accent);background:var(--tint);border:0;border-radius:12px;padding:10px 12px}
+button,label.file{cursor:pointer;font-weight:600;text-align:center}
+button.primary{background:#007aff;color:white}button.on{background:var(--live);color:white}
+button:disabled,select:disabled,label.file:has(input:disabled){opacity:.45;cursor:default}
+label.file input{position:absolute;width:1px;height:1px;opacity:0}label.file:focus-within,button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+label.file{display:flex;align-items:center;justify-content:center}
+.setting{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line);font-size:15px}
+.setting select{min-width:0;width:68%;background:transparent;color:var(--text);font-size:16px;padding:6px}
+#status{color:var(--muted);font-size:14px;min-height:24px;overflow-wrap:anywhere;margin-top:12px}
+#lid{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+#player{width:100%;margin:12px 0 0;display:none;max-height:360px;border-radius:12px}
+#dl{background:var(--tint);border-radius:12px;padding:12px;margin:12px 0;font-size:14px;overflow-wrap:anywhere}
+.tools{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.tools button{font-size:15px;flex:1 1 auto}
+#audit{font-size:13px;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;margin:8px 0 16px}
+#out{unicode-bidi:plaintext;text-align:start;min-height:240px;max-height:65vh;overflow-y:auto;font-size:17px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;border-top:1px solid var(--line);padding:16px 2px}
+.tail,.empty{color:var(--muted)}.w.click{cursor:pointer;border-radius:3px}.w.now{background:transparent}
+progress{width:100%;height:8px;accent-color:var(--accent);vertical-align:middle}
+footer{margin:20px 0;color:var(--muted);font-size:12px;text-align:center}
+@media(min-width:760px){.workspace{grid-template-columns:minmax(270px,1fr) minmax(0,1.7fr)}#out{max-height:72vh}}
+@media(prefers-reduced-motion:no-preference){button,label.file{transition:opacity .15s}button:active,label.file:active{opacity:.7}}
 </style>
 </head>
 <body>
 <main>
-  <h1>TinyASR · V0.5</h1>
-  <div class="sub">Speech recognition running in this page (WebAssembly): no audio leaves the device.
-    <a href="https://github.com/dkaraush/tinyasr">tinyasr</a></div>
-  <div class="bar">
-    <button id="mic" class="primary" disabled>● Record</button>
-    <select id="model" disabled></select>
-    <select id="lang" disabled></select>
-    <label class="file" id="filebtn">Transcribe a file…<input type="file" id="file"  disabled></label>
-    <button id="clear" disabled>Clear</button>
-    <button id="save" hidden>Save audio</button>
-  </div>
-  <div id="dl" hidden></div>
-  <div id="status">Loading…</div>
-  <div id="lid" hidden></div>
-  <video id="player" controls></video>
-  <button id="copytext" disabled style="margin:8px 0">复制全文</button>
-  <button id="exporttxt" disabled>导出 TXT</button> <button id="restoretxt">恢复上次文稿</button>
-  <div id="audit" style="white-space:pre-wrap;font-size:14px"></div>
-  <div id="out"><span class="empty">Transcript appears here. Record, or drop an audio or video file on the page.</span></div>
+<header><div><div class="eyebrow">本地语音转写</div><h1>TinyASR</h1></div><span class="version">V0.6</span></header>
+<div class="workspace">
+<section class="panel" aria-label="语音转写">
+<h2>新建转写</h2><div class="sub">音频在设备端识别，无需上传。</div>
+<div class="bar">
+<button id="mic" class="primary" disabled>● 开始录音</button>
+<label class="file" id="filebtn">导入音频<input type="file" id="file" disabled aria-label="导入音频"></label>
+</div>
+<div class="setting"><label for="model">识别模型</label><select id="model" disabled></select></div>
+<div class="setting"><label for="lang">识别语言</label><select id="lang" disabled></select></div>
+<button id="save" hidden>保存录音</button>
+<div id="dl" hidden></div>
+<div id="status" role="status" aria-live="polite">正在初始化…</div>
+<div id="lid" hidden></div>
+<video id="player" controls playsinline></video>
+</section>
+<section class="panel" aria-label="转写文稿">
+<h2>转写文稿</h2>
+<div class="tools"><button id="copytext" disabled>复制全文</button><button id="exporttxt" disabled>导出 TXT</button><button id="restoretxt">恢复上次文稿</button><button id="clear" disabled>清空</button></div>
+<div id="audit"></div>
+<div id="out" tabindex="0" aria-label="识别文字"><span class="empty">导入音频或开始录音，转写文字将在这里显示。</span></div>
+</section>
+</div>
+<footer>设备端识别 · <a href="https://github.com/dkaraush/tinyasr">TinyASR 开源项目</a></footer>
 </main>
 
 <script id="threads-src" type="text/plain">
@@ -574,7 +581,7 @@ function show() {
   const out = $("out");
   $("copytext").disabled = !(frozen.length || openW.length || tail.length);
   $("exporttxt").disabled = $("copytext").disabled;
-  if (!frozen.length && !openW.length && !tail.length) { out.innerHTML = '<span class="empty">Transcript appears here. Record, or drop an audio or video file on the page.</span>'; return; }
+  if (!frozen.length && !openW.length && !tail.length) { out.innerHTML = '<span class="empty">导入音频或开始录音，转写文字将在这里显示。</span>'; return; }
   if (!out.contains(frozenEl)) { out.innerHTML = ""; out.append(frozenEl, openEl, tailEl); }
   openEl.innerHTML = (frozen.length && openW.length && !openW[0].join ? " " : "") + spans(openW);
   tailEl.innerHTML = tail.length ? ((frozen.length || openW.length) && !tail[0].join ? " " : "") + spans(tail) : "";
@@ -609,7 +616,7 @@ function onWorker(ev) {
   if(m.type==="error" && streamWait){streamWait.reject(new Error(m.text));return;}
   if (m.type === "ready") {
     ready = true; ["mic", "model", "lang", "clear", "file"].forEach(id => $(id).disabled = false);
-    status(`Ready${m.threads > 1 ? ` (${m.threads} threads)` : ""}. The speech model downloads when you first use it (about 31 MB).`);
+    status(`引擎已就绪${m.threads > 1 ? `（${m.threads} 线程）` : ""}。首次使用时下载识别模型。`);
   } else if (m.type === "loaded") {
     loaded[m.file] = true; $("dl").hidden = true; loading[m.file].done();
   } else if (m.type === "error") {
@@ -626,7 +633,7 @@ function onWorker(ev) {
     }
     show(); updateAudit();
   } else if (m.type === "progress") {
-    status(`Transcribing… <progress value="${m.done}" max="1"></progress> ${(100 * m.done).toFixed(0)}%`);
+    status(`正在转写… <progress value="${m.done}" max="1"></progress> ${(100 * m.done).toFixed(0)}%`);
   } else if (m.type === "fed") {
     if(audit){audit.fed=m.seconds;updateAudit();}
   } else if (m.type === "filedone") {
@@ -748,7 +755,7 @@ $("mic").onclick = async () => {
     const { stream, ctx } = await openMic(true, onChunk);
     worker.postMessage({ type: "start", file: MODELS[mi].file, lang: code(MODELS[mi].file, startLang || theLang()) });
     recording = { stream, ctx, rec };
-    $("mic").disabled = false; $("mic").textContent = "■ Stop"; $("mic").classList.add("on");
+    $("mic").disabled = false; $("mic").textContent = "■ 停止录音"; $("mic").classList.add("on");
     status(auto() ? `Listening… (${esc(langName(startLang))}, detecting the language)` : "Listening…");
   } catch (err) { busy(false); status("Microphone: " + esc(err.message)); }
 };
@@ -837,8 +844,8 @@ function stopMic() {
   closeMic(r);
   if (auto() && r.rec && !r.rec.cleared) finalCheck(r.rec);
   worker.postMessage({ type: "stop" });
-  $("mic").textContent = "● Record"; $("mic").classList.remove("on"); busy(false);
-  status("Stopped.");
+  $("mic").textContent = "● 开始录音"; $("mic").classList.remove("on"); busy(false);
+  status("录音已停止。");
   $("save").hidden = !recAudio.length;
   // the recording becomes playable: click a word to hear it from there, words light up as it plays
   const pi = r.rec ? paras.indexOf(r.rec.para) : -1;
@@ -957,14 +964,14 @@ async function transcribeFile(f) {
         timer = setTimeout(() => reject(new Error(label + " timed out")), ms);
       })]); } finally { clearTimeout(timer); }
     };
-    if (!auto()) { status("Loading model before audio decoding…"); await getModel(mi); }
+    if (!auto()) { status("正在加载识别模型…"); await getModel(mi); }
     if (/\.m4a$/i.test(f.name) && !auto()) { await streamM4a(f,mi); busy(false); return; }
-    status("Reading file: " + esc(f.name));
+    status("正在读取文件：" + esc(f.name));
     const bytes = await timed(f.arrayBuffer(), "File reading");
-    status("Decoding audio at 16 kHz…");
+    status("正在解码音频…");
     const decoder = new OfflineAudioContext(1, 1, 16000);
     const dec = await timed(decoder.decodeAudioData(bytes), "Audio decoding");
-    status("Preparing mono audio…");
+    status("正在准备单声道音频…");
     let x;
     if (dec.sampleRate === 16000) {
       x = dec.getChannelData(0).slice();
@@ -979,7 +986,7 @@ async function transcribeFile(f) {
       x = (await timed(off.startRendering(), "Resampling")).getChannelData(0).slice();
     }
     audit.decoded=x.length/16000; updateAudit();
-    status("Preparing language model…");
+    status("正在准备语言模型…");
     let L = auto() ? null : theLang(), file = MODELS[mi]?.file;
     if (auto()) {
       // all the speech tinylid can take (<= 30 s; the more it hears, the surer it is), else the shorter windows; else the
@@ -1004,7 +1011,7 @@ async function transcribeFile(f) {
       file = MODELS[mi2].file;
       await getModel(mi2);
     }
-    status("Transcribing…");
+    status("正在转写…");
     worker.postMessage({ type: "file", file, x, lang: code(file, L) }, [x.buffer]);
   } catch (err) { busy(false); status("处理失败: " + esc(err.message)); }
 }
