@@ -41,7 +41,7 @@ progress { width: 160px; height: 8px; vertical-align: middle; }
 </head>
 <body>
 <main>
-  <h1>TinyASR · V0.3</h1>
+  <h1>TinyASR · V0.4</h1>
   <div class="sub">Speech recognition running in this page (WebAssembly): no audio leaves the device.
     <a href="https://github.com/dkaraush/tinyasr">tinyasr</a></div>
   <div class="bar">
@@ -57,6 +57,8 @@ progress { width: 160px; height: 8px; vertical-align: middle; }
   <div id="lid" hidden></div>
   <video id="player" controls></video>
   <button id="copytext" disabled style="margin:8px 0">复制全文</button>
+  <button id="exporttxt" disabled>导出 TXT</button> <button id="restoretxt">恢复上次文稿</button>
+  <div id="audit" style="white-space:pre-wrap;font-size:14px"></div>
   <div id="out"><span class="empty">Transcript appears here. Record, or drop an audio or video file on the page.</span></div>
 </main>
 
@@ -209,12 +211,13 @@ onmessage = async ev => {
         const ch = m.x.subarray(off, Math.min(off + 80000, m.x.length));
         withPcm(ch, p => x.tinyasr_file_push(f, p, ch.length));
         drain();
+        if(off % 480000 === 0) postMessage({type:"fed",seconds:Math.min(off+ch.length,m.x.length)/16000});
       }
       x.tinyasr_file_finish(f);
       drain();
       const lang = str(x.tinyasr_file_lang(f));
       x.tinyasr_file_free(f);
-      postMessage({ type: "filedone", rtf: (performance.now() - t) / 1000 / totalSec, lang });
+      postMessage({ type: "filedone", rtf: (performance.now() - t) / 1000 / totalSec, lang, totalSec });
     }
   } catch (err) { postMessage({ type: "error", text: String(err && err.stack || err) }); }
 };
@@ -352,11 +355,16 @@ const MODELS = [
 ];
 // fetches name.gz, or name itself when there's no .gz
 async function fetchModelFile(name) {
-  const r = await fetch(name + ".gz");
-  if (r.ok) return r;
-  const plain = await fetch(name);
-  if (!plain.ok) throw new Error(`${name}: ${plain.status} ${plain.statusText}`);
-  return plain;
+  let cache; try { cache = await caches.open("tinyasr-models-v1"); } catch {}
+  for (const url of [name + ".gz", name]) {
+    let hit; try { hit = await cache?.match(url); } catch {}
+    if (hit) return hit;
+    const r = await fetch(url);
+    if (!r.ok) continue;
+    if (cache) { try { await cache.put(url, r.clone()); } catch {} }
+    return r;
+  }
+  throw new Error("Model unavailable: " + name);
 }
 // gzip data unpacked; anything else as it is (a plain file, or one the server already unpacked: Content-Encoding)
 async function gunzip(buf) {
@@ -487,7 +495,7 @@ function engineWorker(id) {
 async function boot() {
   $("model").insertAdjacentHTML("beforeend", `<option value="auto">Auto-detect language</option>`);
   for (const [i, M] of MODELS.entries()) $("model").insertAdjacentHTML("beforeend", `<option value="${i}">${esc(M.name)}</option>`);
-  $("model").value = "auto";
+  $("model").value = String(MODEL_OF.zh);
   fillLangs();
   lidBoot().catch(err => console.warn("tinylid:", err));
   const [wasm, vad, para, mt] = await Promise.all([
@@ -506,7 +514,7 @@ function getModel(i) {
   const M = MODELS[i];
   if (loaded[M.file]) return Promise.resolve();
   if (loading[M.file]) return loading[M.file].p;
-  let done; const p = new Promise(r => done = r); loading[M.file] = { p, done };
+  let done, fail; const p = new Promise((r,j) => { done = r; fail = j; }); loading[M.file] = { p, done };
   (async () => {
     const dl = $("dl"); dl.hidden = false;
     const show = (a, b) => dl.innerHTML = `Downloading the ${esc(M.name)} model… <progress value="${a}" max="${b || 1}"></progress> ${(a / 1e6).toFixed(1)} / ${(b / 1e6).toFixed(1)} MB`;
@@ -518,7 +526,7 @@ function getModel(i) {
       dl.innerHTML = `Loading the ${esc(M.name)} model…`;
       const buf = await gunzip(await new Blob(parts).arrayBuffer());
       worker.postMessage({ type: "model", file: M.file, buf }, [buf]);
-    } catch (err) { dl.innerHTML = `Could not download ${esc(BASE + M.file)}: ${esc(err.message)}`; }
+    } catch (err) { dl.innerHTML = `Could not download ${esc(BASE + M.file)}: ${esc(err.message)}`; delete loading[M.file]; fail(err); }
   })();
   return p;
 }
@@ -540,6 +548,7 @@ tailEl.className = "tail";
 function show() {
   const out = $("out");
   $("copytext").disabled = !(frozen.length || openW.length || tail.length);
+  $("exporttxt").disabled = $("copytext").disabled;
   if (!frozen.length && !openW.length && !tail.length) { out.innerHTML = '<span class="empty">Transcript appears here. Record, or drop an audio or video file on the page.</span>'; return; }
   if (!out.contains(frozenEl)) { out.innerHTML = ""; out.append(frozenEl, openEl, tailEl); }
   openEl.innerHTML = (frozen.length && openW.length && !openW[0].join ? " " : "") + spans(openW);
@@ -559,6 +568,16 @@ function clearText() {
 }
 
 let rtfHint = "";
+let audit = null, lastSave = 0;
+const fmtSec = n => Number.isFinite(n) ? new Date(Math.max(0,n)*1000).toISOString().slice(11,19) : "未知";
+function updateAudit(force=false) {
+  const out = $("out"), txt = out.querySelector(".empty") ? "" : out.textContent.trim();
+  $("exporttxt").disabled = !txt;
+  if (audit) $("audit").textContent = "原始时长: "+fmtSec(audit.original)+" | 解码: "+fmtSec(audit.decoded)+" | 已送入识别: "+fmtSec(audit.fed)+" | 字符: "+Array.from(txt.replace(/\s/g,"")).length+(audit.note ? "\n"+audit.note : "");
+  if (txt && (force || Date.now()-lastSave>5000)) { try { localStorage.setItem("tinyasr.lastTranscript",txt); lastSave=Date.now(); } catch { $("audit").textContent += "\n自动保存失败，请导出 TXT"; } }
+}
+$("exporttxt").onclick = () => { const url=URL.createObjectURL(new Blob([$("out").textContent],{type:"text/plain;charset=utf-8"})); const a=document.createElement("a"); a.href=url;a.download="tinyasr-transcript.txt";a.click();setTimeout(()=>URL.revokeObjectURL(url),10000); };
+$("restoretxt").onclick = () => { try { const t=localStorage.getItem("tinyasr.lastTranscript"); if(t){const url=URL.createObjectURL(new Blob([t],{type:"text/plain;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="tinyasr-recovered.txt";a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);} else alert("没有已保存文稿"); } catch { alert("无法读取本地文稿"); } };
 function onWorker(ev) {
   const m = ev.data;
   if (m.type === "ready") {
@@ -577,10 +596,13 @@ function onWorker(ev) {
         const cur = paras[paras.length - 1]; cur.splice(0, cur.length, ...e.words); renderFrozen(); openW = []; tail = [];
       } else if (e.type === "partial") { openW = e.open; tail = e.tail; }
     }
-    show();
+    show(); updateAudit();
   } else if (m.type === "progress") {
     status(`Transcribing… <progress value="${m.done}" max="1"></progress> ${(100 * m.done).toFixed(0)}%`);
+  } else if (m.type === "fed") {
+    if(audit){audit.fed=m.seconds;updateAudit();}
   } else if (m.type === "filedone") {
+    if(audit){audit.fed=m.totalSec; audit.note=Number.isFinite(audit.original)&&Math.abs(audit.original-audit.decoded)>2?"警告：解码时长与原始时长不一致":"识别输入已处理完毕，不代表每句话均被识别";updateAudit(true);}
     status(`Done (${esc(langName(m.lang))}): ${(1 / m.rtf).toFixed(1)}× faster than real time on this device. Click a word to play from it.`);
     busy(false);
   }
@@ -825,6 +847,9 @@ async function transcribeFile(f) {
   const video = f.type.startsWith("video");
   pl.style.height = video ? "" : "54px"; pl.style.background = video ? "#000" : "transparent";
   busy(true);
+  audit={original:pl.duration,decoded:NaN,fed:0,note:""};
+  const currentAudit=audit; pl.addEventListener("loadedmetadata",()=>{if(audit===currentAudit){audit.original=pl.duration;updateAudit();}},{once:true});
+  updateAudit();
   try {
     const mi = +$("model").value;
     const timed = async (promise, label, ms = 90000) => {
@@ -852,6 +877,7 @@ async function transcribeFile(f) {
       const s = off.createBufferSource(); s.buffer = dec; s.connect(off.destination); s.start();
       x = (await timed(off.startRendering(), "Resampling")).getChannelData(0).slice();
     }
+    audit.decoded=x.length/16000; updateAudit();
     status("Preparing language model…");
     let L = auto() ? null : theLang(), file = MODELS[mi]?.file;
     if (auto()) {
